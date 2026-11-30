@@ -66,8 +66,10 @@ def comando_busca(estado, salvas=None):
     problemas = []
     if not dbs:
         problemas.append('Choose at least one database.')
-    query = (estado.get('query') or '').strip()
-    proprias = {'pubmed': None, 'wos': estado.get('wos_query'), 'scopus': estado.get('scopus_query')}
+    # one line each: line breaks pasted from a document make the databases reject the query
+    query = ' '.join((estado.get('query') or '').split())
+    proprias = {'pubmed': None, 'wos': ' '.join((estado.get('wos_query') or '').split()),
+                'scopus': ' '.join((estado.get('scopus_query') or '').split())}
     if not query and not all((proprias[d] or '').strip() for d in dbs):
         problemas.append('Write the search query.')
 
@@ -84,8 +86,8 @@ def comando_busca(estado, salvas=None):
             argv += ['--apikey', estado['ncbi_apikey'].strip()]
     if 'wos' in dbs:
         argv += ['--wos-api', estado.get('wos_api') or 'expanded']
-        if (estado.get('wos_query') or '').strip():
-            argv += ['--wos-query', estado['wos_query'].strip()]
+        if proprias['wos']:
+            argv += ['--wos-query', proprias['wos']]
         if not _chave(estado, 'wos_apikey', salvas):
             problemas.append('Web of Science needs an API key (Keys page or the field above).')
     if 'scopus' in dbs:
@@ -93,8 +95,8 @@ def comando_busca(estado, salvas=None):
         argv += ['--scopus-key', acesso]
         if acesso == 'institutional' and estado.get('scopus_view') == 'standard':
             argv += ['--scopus-view', 'standard']
-        if (estado.get('scopus_query') or '').strip():
-            argv += ['--scopus-query', estado['scopus_query'].strip()]
+        if proprias['scopus']:
+            argv += ['--scopus-query', proprias['scopus']]
         if not _chave(estado, 'scopus_apikey', salvas):
             problemas.append('Scopus needs an API key (Keys page or the field above).')
     _opcoes_resumo(estado, argv)

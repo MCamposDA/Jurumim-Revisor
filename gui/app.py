@@ -156,6 +156,10 @@ class App:
         self._fontes()
         self._estilos()
         self._icone()
+        # Single-line fields: pasted text loses its line breaks (a query copied from a PDF
+        # would otherwise reach the databases with them, and the field would hide part of it)
+        for classe in ('TEntry', 'Entry'):
+            root.bind_class(classe, '<<Paste>>', self._colar_uma_linha)
 
         self.v = {}
         self._variaveis()
@@ -431,6 +435,21 @@ class App:
         if dica or flag:
             self._dica(pai, dica, flag, linha + 1)
         return ent
+
+    @staticmethod
+    def _colar_uma_linha(e):
+        """Paste into a one-line field: line breaks and tabs become single spaces."""
+        try:
+            texto = e.widget.clipboard_get()
+        except tk.TclError:
+            return 'break'
+        texto = ' '.join(texto.split())
+        try:
+            e.widget.delete('sel.first', 'sel.last')
+        except tk.TclError:
+            pass
+        e.widget.insert('insert', texto)
+        return 'break'
 
     def _opcao(self, pai, linha, texto, chave, dica='', flag=None):
         ttk.Checkbutton(pai, text=texto, variable=self.v[chave]).grid(row=linha, column=0, columnspan=2,
