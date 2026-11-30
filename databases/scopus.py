@@ -24,7 +24,6 @@ Scopus field -> MEDLINE tag:
   Language -> LA    Document Type -> PT    Author Keywords -> OT    Cited by -> TCSC
 """
 import csv
-import html
 import io
 import json
 import re
@@ -33,7 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .medline import Registro, id_sem_identificador
+from .medline import Registro, id_sem_identificador, sem_html
 
 
 # =====================================================
@@ -58,6 +57,8 @@ def limpar_resumo(ab):
     ab = (ab or '').strip()
     if re.fullmatch(r'\[?no abstract available\]?\.?', ab, flags=re.IGNORECASE):
         return ''
+    # a heading at the start ("ABSTRACT:  Six patients...") is not part of the text
+    ab = re.sub(r'^(?:abstract|summary)\s*[:.]\s*', '', ab, flags=re.IGNORECASE)
     return COPYRIGHT.sub('', ab).strip()
 
 
@@ -175,8 +176,8 @@ def ler_scopus_csv(texto):
         d['eid'] = _coluna(linha, 'EID')
         d['pmid'] = re.sub(r'\D', '', _coluna(linha, 'PubMed ID'))
         d['doi'] = _coluna(linha, 'DOI')
-        d['titulo'] = _coluna(linha, 'Title', 'Document title')
-        d['resumo'] = limpar_resumo(_coluna(linha, 'Abstract'))
+        d['titulo'] = _sem_html(_coluna(linha, 'Title', 'Document title'))
+        d['resumo'] = limpar_resumo(_sem_html(_coluna(linha, 'Abstract')))
         d['ano'] = _coluna(linha, 'Year')
         d['revista'] = _coluna(linha, 'Source title', 'Source Title')
         d['revista_abrev'] = _coluna(linha, 'Abbreviated Source Title')
@@ -239,8 +240,8 @@ def _ris_para_dict(c):
     m = re.search(r'Cited By:?\s*(\d+)', notas, flags=re.IGNORECASE)
     d['citacoes'] = m.group(1) if m else ''
     d['doi'] = um('DO')
-    d['titulo'] = um('TI', 'T1')
-    d['resumo'] = limpar_resumo(um('AB', 'N2'))
+    d['titulo'] = _sem_html(um('TI', 'T1'))
+    d['resumo'] = limpar_resumo(_sem_html(um('AB', 'N2')))
     d['ano'] = re.sub(r'\D.*', '', um('PY', 'Y1'))
     d['revista'] = um('T2', 'JF', 'JO')
     d['revista_abrev'] = um('J2', 'JA')
@@ -273,7 +274,23 @@ def query_scopus(query, avisar=True):
     if '[' in query and avisar:
         print("Warning: the query has PubMed field tags ([tiab], [mh]...), which Scopus does not "
               "understand; use --scopus-query to give a Scopus query (e.g. TITLE-ABS-KEY(...)).")
+    if avisar and precedencia_or(query):
+        print("Warning: in Scopus, OR is applied before AND, and words written side by side are "
+              "joined by AND; so 'Nyssomyia umbratilis OR Lutzomyia umbratilis' means Nyssomyia AND "
+              "(umbratilis OR Lutzomyia) AND umbratilis, not what PubMed and Web of Science search. "
+              "Write the phrases in quotes (\"Nyssomyia umbratilis\" OR \"Lutzomyia umbratilis\") "
+              "or give --scopus-query.")
     return f"TITLE-ABS-KEY({query})"
+
+
+def precedencia_or(query):
+    """
+    True when OR is next to two or more unquoted words, as in 'a b OR c d': Scopus
+    reads it as a AND (b OR c) AND d.
+    """
+    sem_aspas = re.sub(r'"[^"]*"', ' "" ', query)
+    palavra = r'(?<![^\s(])(?!(?:AND|OR|NOT)\b)[^\s()"]+'
+    return bool(re.search(rf'{palavra}\s+{palavra}\s+OR\b|\bOR\s+{palavra}\s+{palavra}', sem_aspas))
 
 
 class ErroAcesso(RuntimeError):
@@ -320,8 +337,8 @@ def _lista(x):
 
 
 def _sem_html(texto):
-    """API titles and abstracts can carry markup (H<inf>2</inf>O, &amp;)."""
-    return html.unescape(re.sub(r'<[^>]+>', '', texto or '')).strip()
+    """Titles and abstracts can carry markup (H<inf>2</inf>O, &amp;)."""
+    return sem_html(texto).strip()
 
 
 def api_para_dict(e):

@@ -68,6 +68,7 @@ def desenhar(contagens, log, destino):
         'incluidos': (12, 17, 40, 13),
     }
     plt.rcParams['svg.fonttype'] = 'none'    # keep the SVG text as text, so it can be edited
+    plt.rcParams['svg.hashsalt'] = 'jurumim'   # fixed internal IDs: the same input gives the same file
     fig = plt.figure(figsize=(10, 11))
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(0, 100)
@@ -121,5 +122,5 @@ def desenhar(contagens, log, destino):
                     '"…" marks counts of the full-text stage, to be completed.',
             fontsize=8, color='#5A6A60', va='bottom')
     fig.savefig(destino / 'prisma_flow.png', dpi=300)
-    fig.savefig(destino / 'prisma_flow.svg')
+    fig.savefig(destino / 'prisma_flow.svg', metadata={'Date': None})
     plt.close(fig)

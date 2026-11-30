@@ -149,6 +149,8 @@ def comando_triagem(estado):
     if not manter:
         problemas.append('Choose which decisions to keep.')
     argv = ['--screen', mesclado, prisma, '--keep'] + manter
+    if 'unmarked' in manter and estado.get('marcar_include'):
+        argv.append('--mark-unmarked-include')
     if (estado.get('screen_out') or '').strip():
         argv += ['--screen-out', estado['screen_out'].strip()]
     return _comum(estado, argv), {}, problemas

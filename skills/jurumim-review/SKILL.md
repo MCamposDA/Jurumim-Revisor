@@ -11,14 +11,18 @@ screening table, counts words, and with `--report` / `--context` writes a word
 co-occurrence network, trends per year, a PRISMA 2020 diagram, a methods text and
 a context folder for you to read.
 
-Answer in the researcher's language. File names, flags and column names stay as they are.
+Write every message in the researcher's language, including short progress notes
+between commands ("Now the criteria…" is not fine in a Portuguese conversation). File
+names, flags and column names stay as they are.
 
 ## Rules
 
-1. **You suggest, the researcher decides.** Never fill or edit `screening_decision` or
-   `exclusion_reason` in the PRISMA table, and never call a suggestion a decision.
-   Your screening suggestions go to a CSV loaded with `--import-suggestions`, into the
-   separate `ai_*` columns.
+1. **You suggest, the researcher decides.** Your screening suggestions go to a CSV loaded
+   with `--import-suggestions`, into the separate `ai_*` columns; never call a suggestion
+   a decision. Do not fill or edit `screening_decision` or `exclusion_reason` on your own.
+   The only exception is an explicit request of the researcher to record decisions for
+   them (e.g. "mark as exclude the ones you suggested"); then follow "Recording decisions
+   at the researcher's request" in references/context.md.
 2. **Cite records.** Every statement about the literature ends with the record IDs it
    comes from, as `[record_id]` (the `record_id` of `records.csv` / `abstracts.md`).
    When no record supports something, say so instead of filling the gap.
@@ -49,7 +53,12 @@ use that one. If the skill folder was copied elsewhere and the script is not fou
 ask the researcher where their Jurumim-Revisor folder is (or offer to clone
 https://github.com/MCamposDA/Jurumim-Revisor).
 Run it from the researcher's working folder (not from the tool's folder) and write every
-output with `--outdir results/<Topic>`, so each review topic has its own folder.
+output with `--outdir results/<Topic>`, so each review topic has its own folder. When
+searching the APIs, also give `--merge-out Merged_<Topic>.txt`: the files are then named
+after the topic (`Pubmed_<Topic>.txt`, `Merged_<Topic>_prisma.xlsx`) instead of the query.
+
+Backups and any other file you write for the researcher go into the topic folder, never
+into a temporary folder of yours (it is deleted later and the researcher may not see it).
 
 Before the first command, check the Python environment:
 

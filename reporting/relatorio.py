@@ -109,14 +109,42 @@ def gerar(entrada, saida, opcoes, ferramentas):
 
 
 def sugestoes_do_prisma(caminho):
-    """How many records have rule-based or AI screening suggestions in the PRISMA table."""
+    """
+    Screening suggestions in the PRISMA table, and how they compare with the final
+    decisions: records with rule-based / AI suggestions, records whose decision
+    agrees with each suggestion, records marked include by --mark-unmarked-include, and records whose
+    decision is an AI suggestion accepted by the reviewer (marked in notes).
+    """
     from openpyxl import load_workbook
+    from databases.prisma import NOTA_SEM_DECISAO
     wb = load_workbook(caminho, read_only=True)
     linhas = list(wb['records'].iter_rows(values_only=True))
     wb.close()
-    cab = list(linhas[0])
-    contar = lambda col: sum(1 for d in linhas[1:] if d[cab.index(col)]) if col in cab else 0  # noqa: E731
-    modelos = sorted({str(d[cab.index('ai_model')]) for d in linhas[1:]
-                      if 'ai_model' in cab and d[cab.index('ai_model')]})
-    return {'sugestoes_regras': contar('rules_suggestion'), 'sugestoes_ia': contar('ai_suggestion'),
-            'modelo_ia': ', '.join(modelos)}
+    cab, dados = list(linhas[0]), linhas[1:]
+
+    def col(nome):
+        i = cab.index(nome) if nome in cab else None
+        return [str(d[i] or '').strip().lower() if i is not None else '' for d in dados]
+
+    decisoes, notas = col('screening_decision'), col('notes')
+
+    def comparar(nome):
+        pares = [(s, d) for s, d in zip(col(nome), decisoes) if s and d in ('include', 'exclude', 'maybe')]
+        return len(pares), sum(1 for s, d in pares if s == d)
+
+    i_mod = cab.index('ai_model') if 'ai_model' in cab else None
+    modelos = sorted({str(d[i_mod]) for d in dados if i_mod is not None and d[i_mod]})
+    regras_comp, regras_conc = comparar('rules_suggestion')
+    ia_comp, ia_conc = comparar('ai_suggestion')
+    return {'sugestoes_regras': sum(1 for v in col('rules_suggestion') if v),
+            'sugestoes_ia': sum(1 for v in col('ai_suggestion') if v),
+            'modelo_ia': ', '.join(modelos),
+            'regras_comparadas': regras_comp, 'regras_concordam': regras_conc,
+            'ia_comparadas': ia_comp, 'ia_concordam': ia_conc,
+            'ia_aceitas': sum(1 for n in notas if NOTA_IA_ACEITA in n),
+            'sem_decisao': sum(1 for n in notas if NOTA_SEM_DECISAO in n)}
+
+
+# Written in notes by an AI assistant that filled screening_decision at the reviewer's
+# explicit request (see skills/jurumim-review/SKILL.md).
+NOTA_IA_ACEITA = 'ai suggestion accepted by reviewer'

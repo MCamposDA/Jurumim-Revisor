@@ -45,6 +45,8 @@ def escrever_log(destino, origens, relatorio, mantidos, sem_ab, resumos, herdado
             'only_other_language': resumos['only_other_language'] if resumos else None,
             'not_found': resumos['not_found'] if resumos else None,
             'no_id': resumos['no_id'] if resumos else None,
+            'rejected': dict(resumos.get('rejected') or {}) if resumos else {},
+            'notices': resumos.get('notices', 0) if resumos else 0,
         },
         'without_abstract': len(sem_ab),
         'kept_without_abstract': manter_todos,

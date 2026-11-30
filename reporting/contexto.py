@@ -48,7 +48,10 @@ and the word patterns of titles and abstracts.
 ## Rules for a language model reading this folder
 
 1. You suggest; the researcher decides. Never present a suggestion as a decision,
-   and never write into `screening_decision`.
+   and do not write into `screening_decision` unless the researcher explicitly asks
+   you to record decisions for them; then back up the table in this topic folder and
+   write `AI suggestion accepted by reviewer` in `notes` of each record you change.
+   Write every message in the researcher's language.
 2. Every statement about the literature cites the record IDs it comes from, as
    `[record_id]`. If no record supports it, say so.
 3. Screening suggestions follow the researcher's criteria. Ask for them when they

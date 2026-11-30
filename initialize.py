@@ -4,7 +4,8 @@ Jurumim Revisor - desktop interface.
     python3 initialize.py                 open the window
     python3 initialize.py --check         only check that everything needed is installed
     python3 initialize.py --shortcut      add Jurumim Revisor to the applications menu
-                                          (Linux; on WSL it shows in the Windows Start menu)
+                                          (Linux; on WSL it shows in the Windows Start menu;
+                                          on macOS it creates ~/Applications/Jurumim Revisor.app)
 
 The window only builds and runs Jurumim_Revisor.py commands, shown at its bottom;
 the terminal tool keeps working exactly as before, with or without this file.
@@ -12,6 +13,8 @@ the terminal tool keeps working exactly as before, with or without this file.
 import argparse
 import importlib.util
 import os
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -63,10 +66,58 @@ def aviso_fontes():
     return None
 
 
+PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Jurumim Revisor</string>
+  <key>CFBundleDisplayName</key><string>Jurumim Revisor</string>
+  <key>CFBundleIdentifier</key><string>local.jurumim.revisor</string>
+  <key>CFBundleExecutable</key><string>Jurumim</string>
+  <key>CFBundleIconFile</key><string>Jurumim</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+</dict></plist>
+"""
+
+
+def atalho_mac():
+    """
+    ~/Applications/Jurumim Revisor.app: opens the window with this Python (the one of the
+    virtual environment, when there is one), so nothing needs to be activated first. What the
+    window would print in a terminal goes to ~/Library/Logs/Jurumim.log.
+    """
+    app = Path.home() / 'Applications' / 'Jurumim Revisor.app'
+    (app / 'Contents' / 'MacOS').mkdir(parents=True, exist_ok=True)
+    (app / 'Contents' / 'Resources').mkdir(parents=True, exist_ok=True)
+    log = Path.home() / 'Library' / 'Logs' / 'Jurumim.log'
+    log.parent.mkdir(parents=True, exist_ok=True)
+    script = app / 'Contents' / 'MacOS' / 'Jurumim'
+    script.write_text(
+        "#!/bin/bash\n"
+        f"cd {shlex.quote(str(RAIZ))} || exit 1\n"
+        f"exec {shlex.quote(sys.executable)} initialize.py >> {shlex.quote(str(log))} 2>&1\n",
+        encoding='utf-8')
+    script.chmod(0o755)
+    (app / 'Contents' / 'Info.plist').write_text(PLIST, encoding='utf-8')
+    icone = RAIZ / 'viewer' / 'assets' / 'jurumim_logo.jpg'
+    try:
+        subprocess.run(['sips', '-s', 'format', 'icns', str(icone), '--out',
+                        str(app / 'Contents' / 'Resources' / 'Jurumim.icns')],
+                       check=True, capture_output=True)
+    except (OSError, subprocess.CalledProcessError):
+        print("Note: the icon could not be made; the app works with the default icon.")
+    os.utime(app)          # Finder notices the new icon
+    print(f"App written: {app}\nOpen it from Finder > Applications (in your home folder), "
+          "Spotlight or Launchpad; keep it in the Dock with right-click > Options > Keep in Dock.")
+    return 0
+
+
 def atalho():
     """A .desktop entry in ~/.local/share/applications (WSLg also lists it in the Windows Start menu)."""
+    if sys.platform == 'darwin':
+        return atalho_mac()
     if not sys.platform.startswith('linux'):
-        print("--shortcut is for Linux and WSL. On Windows or macOS, run: python3 initialize.py")
+        print("--shortcut is for Linux, WSL and macOS. On Windows, run: python3 initialize.py")
         return 1
     pasta = Path.home() / '.local' / 'share' / 'applications'
     pasta.mkdir(parents=True, exist_ok=True)

@@ -18,6 +18,8 @@ from collections import Counter
 
 import pandas as pd
 from openpyxl.utils import get_column_letter
+
+from .medline import sem_html
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from .medline import _campos
@@ -50,7 +52,7 @@ def linha_registro(r, sem_resumo=False):
         'in_wos': 'yes' if 'WOS' in r.fontes else 'no',
         'in_scopus': 'yes' if 'Scopus' in r.fontes else 'no',
         'databases': '; '.join(r.fontes),
-        'title': r.titulo,
+        'title': sem_html(r.titulo),
         'first_author': autores[0],
         'year': r.ano or '',
         'journal': (campos.get('JT') or campos.get('TA') or [''])[0],
@@ -72,6 +74,7 @@ def escrever_prisma(grupos, mantidos, relatorio, destino, resumos=None, sem_resu
     registros = pd.DataFrame([linha_registro(r, id(r) in fora) for r in mantidos],
                              columns=COLUNAS_REGISTROS)
     duplicatas = pd.DataFrame(relatorio, columns=COLUNAS_DUPLICATAS)
+    duplicatas['title'] = duplicatas['title'].map(sem_html)
 
     n = len(mantidos)
     col = get_column_letter(COLUNAS_REGISTROS.index('screening_decision') + 1)
@@ -154,3 +157,39 @@ def ler_contagens(caminho):
         'talvez': sum(1 for dec, _ in decisoes if dec == 'maybe'),
         'pendentes': sum(1 for dec, _ in decisoes if dec not in DECISOES),
     }
+
+
+# Written in `notes` of the records that --screen --mark-unmarked-include turned into
+# include, so the methods text can say how many were kept without an explicit decision.
+NOTA_SEM_DECISAO = 'kept without a decision (--mark-unmarked-include)'
+
+
+def marcar_sem_decisao(caminho, ids):
+    """
+    Write include in the empty screening_decision of `ids` (records kept by
+    --keep unmarked with --mark-unmarked-include), and NOTA_SEM_DECISAO in their notes (after any text already
+    there), keeping the
+    formulas, lists and layout of the table. Returns the number of rows changed.
+    """
+    from openpyxl import load_workbook
+    import re
+    ids = set(ids)
+    wb = load_workbook(caminho)
+    ws = wb['records']
+    cab = [c.value for c in ws[1]]
+    i_id, i_dec = cab.index('record_id') + 1, cab.index('screening_decision') + 1
+    i_nota = cab.index('notes') + 1 if 'notes' in cab else None
+    n = 0
+    for linha in range(2, ws.max_row + 1):
+        rid = re.sub(r'\.0$', '', str(ws.cell(linha, i_id).value or '').strip())
+        if rid in ids and not str(ws.cell(linha, i_dec).value or '').strip():
+            ws.cell(linha, i_dec, 'include')
+            if i_nota:
+                nota = str(ws.cell(linha, i_nota).value or '').strip()
+                ws.cell(linha, i_nota, f'{nota} | {NOTA_SEM_DECISAO}' if nota else NOTA_SEM_DECISAO)
+            n += 1
+    if n:
+        wb.save(caminho)
+    wb.close()
+    return n
+

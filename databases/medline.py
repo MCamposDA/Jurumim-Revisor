@@ -1,4 +1,5 @@
 import hashlib
+import html
 import re
 import unicodedata
 from pathlib import Path
@@ -95,13 +96,27 @@ def normalizar_doi(doi):
     return doi.rstrip('.') or None
 
 
+def sem_html(texto):
+    """
+    Text without HTML markup and entities: Web of Science writes titles and abstracts
+    with tags (<i>Leishmania</i>, CD4<sup>+</sup>) and entities (&amp;).
+    A tag between two letters becomes a space ("in<i>Leishmania</i>" -> "in Leishmania");
+    any other is removed without one, so <i>N</i>-acetyl stays N-acetyl and H<inf>2</inf>O H2O.
+    """
+    texto = re.sub(rf'(?<=[^\W\d_])(?:{_TAG})+(?=[^\W\d_])', ' ', texto or '')
+    return html.unescape(re.sub(rf'(?:{_TAG})+', '', texto))
+
+
+_TAG = r'</?[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?/?>'
+
+
 def chave_titulo(titulo):
     """
-    Title reduced to lowercase letters and digits, accents removed.
+    Title reduced to lowercase letters and digits, accents and HTML markup removed.
     PubMed brackets translated titles ("[Title].") and WoS sometimes writes them
-    in upper case; both differences disappear here.
+    in upper case or with tags (<i>Leishmania</i>); these differences disappear here.
     """
-    t = unicodedata.normalize('NFKD', titulo or '')
+    t = unicodedata.normalize('NFKD', sem_html(titulo))
     t = ''.join(c for c in t if not unicodedata.combining(c))
     return re.sub(r'[^a-z0-9]', '', t.lower())
 

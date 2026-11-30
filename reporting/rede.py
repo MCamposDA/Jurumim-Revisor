@@ -139,7 +139,13 @@ def posicoes(G):
     locais, raios = {}, {}
     for c, nos in grupos.items():
         nos = sorted(nos)
-        sub = G.subgraph(nos)
+        # built in a fixed order: G.subgraph() iterates its nodes from a set, whose
+        # order changes between runs, and the layout would change with it
+        dentro = set(nos)
+        sub = nx.Graph()
+        sub.add_nodes_from(nos)
+        sub.add_edges_from(sorted((min(a, b), max(a, b), d) for a, b, d in G.edges(nos, data=True)
+                                  if a in dentro and b in dentro))
         if len(nos) > 2:
             local = nx.spring_layout(sub, weight='_forca', seed=7, iterations=300, k=1.6 / math.sqrt(len(nos)))
         else:

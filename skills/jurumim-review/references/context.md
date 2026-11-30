@@ -58,11 +58,34 @@ records. `records.csv` and the network CSVs can be filtered with a short script.
        JR --import-suggestions ai_suggestions.csv Merged_X_prisma.xlsx --outdir results/TOPIC
 
    It fills `ai_suggestion`, `ai_reason`, `ai_evidence`, `ai_model`; the researcher then
-   fills `screening_decision` themselves. Rows for record IDs not in the table, or with
+   fills `screening_decision` themselves (or asks you to, see below). Rows for record IDs not in the table, or with
    another word than include/exclude/maybe, are reported and skipped. Importing again
    replaces the previous `ai_*` values.
 5. Remind the researcher that the methods text mentions the AI suggestions (it reads
-   the `ai_*` columns) and that every decision is theirs.
+   the `ai_*` columns), says in how many records the final decision agrees with them,
+   and that every decision is theirs.
+
+## Recording decisions at the researcher's request
+
+Only when the researcher explicitly asks you to write decisions into the PRISMA table
+(e.g. "mark as exclude the ones you suggested", "accept your suggestions"):
+
+1. Repeat which records and which decision you will write, and wait for a yes if the
+   request was not specific (a general "go ahead" is not enough for many records).
+2. The table must be closed in Excel. Copy it first into the topic folder, as
+   `<table name>_backup_<YYYY-MM-DD>.xlsx`, and say where the copy is.
+3. Write only the records agreed on: `screening_decision`, `exclusion_reason` for
+   exclude, and in `notes` the text `AI suggestion accepted by reviewer` (after any
+   text already there, separated by ` | `). Do not touch formulas, other columns or
+   other rows; use openpyxl and keep the workbook as it is (no pandas round trip).
+4. The methods text counts these notes and says that the reviewers accepted the model's
+   suggestion for those records and that the model recorded them at their request.
+   Tell the researcher so; do not suggest wording that hides it.
+
+Records left without a decision can be kept with `--screen … --keep include unmarked`
+(add `maybe` when wanted); the table is not changed. Only when the researcher asks, add
+`--mark-unmarked-include`: the tool marks them `include` in the table, with a note, and
+the methods text says how many there were.
 
 ## Network and trends
 

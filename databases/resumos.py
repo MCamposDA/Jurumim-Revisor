@@ -17,6 +17,12 @@ Language: Latin American journals often deposit the abstract in Portuguese or
 Spanish, or in two languages at once. Sentences in Portuguese, Spanish or French
 are dropped, and an abstract is used only if what is left is English and at least
 MIN_RESUMO characters long; otherwise the next source is tried.
+
+Not an abstract: the DOI sources sometimes return another text of the article (the
+letter itself, the first page with the affiliations, an OCR extract of the PDF, a
+machine-generated summary), a cut text, or, from errors in the source, the abstract
+of another article. Such texts are discarded (motivo_rejeicao) and the next source is
+tried. Notices (retraction, erratum, correction) have no abstract and are not filled.
 """
 import html
 import json
@@ -27,10 +33,16 @@ import urllib.parse
 import urllib.request
 from collections import Counter
 
-from .medline import _campos
+from .medline import _campos, sem_html
 from .scopus import limpar_resumo
 
 MIN_RESUMO = 100
+PARTIDAS = re.compile(r'\b(?:o f|w e|t he|th e|a nd|an d|w ith|wit h|f or|fo r|w as|wa s|th at|tha t|'
+                      r'fr om|fro m|t his|th is|thi s|w ere|we re|wer e|h ave|ha ve|hav e)\b')
+MAX_RESUMO = 6000        # longer texts from the DOI sources are the full text, not the abstract
+# Notices about another article: they have no abstract of their own
+AVISO = re.compile(r'^\W*(?:retraction|retracted|withdrawn|erratum|errata|corrigendum|correction|'
+                   r'expression of concern|publisher correction|author correction)\b', re.I)
 UA = {'User-Agent': 'JurumimRevisor/1.0 (https://github.com/MCamposDA/Jurumim-Revisor)'}
 FONTES = ['PubMed', 'Crossref', 'Semantic Scholar', 'OpenAlex']
 
@@ -77,6 +89,49 @@ def so_ingles(texto):
     return resultado
 
 
+def _palavras(texto):
+    """Words of 5+ letters that are not stopwords."""
+    en, _ = _stopwords()
+    return {w for w in re.findall(r'[a-z]{5,}', texto.lower()) if w not in en}
+
+
+def _combina(titulo, texto):
+    """
+    True when the text shares a word with the title: the first 6 letters of a word of
+    one inside a word of the other, so 'antileishmanial' matches 'leishmaniasis'.
+    """
+    tit, ab = _palavras(titulo), _palavras(texto)
+    if not tit:
+        return True
+    raizes_ab = {w[:6] for w in ab}
+    return any(w[:6] in raizes_ab or any(r in w for r in raizes_ab) for w in tit)
+
+
+def motivo_rejeicao(texto, titulo):
+    """
+    Why a text from a DOI source is not the abstract of the article titled `titulo`,
+    or None when it can be used.
+    """
+    baixo = texto.lower()
+    if re.match(r'^\W*(?:dear\s+(?:editor|sir|colleague)|to\s+the\s+editor|sir\s*[,:]|editor\s*[,:])', baixo):
+        return 'letter text'
+    if 'machine generated' in baixo or 'machine-generated' in baixo:
+        return 'machine-generated summary'
+    if (re.search(r'\b(?:received|recebido)\b[^.]{0,60}\b(?:accepted|aceito)\b', baixo)
+            or re.search(r'\b(?:address (?:to|for correspondence)|corresponding author)\b', baixo)):
+        return 'first page (affiliations, dates)'
+    if len(texto) > MAX_RESUMO:
+        return 'full text'
+    if not re.search(r'[.!?)\]"”%]\s*$', texto):
+        return 'cut text'
+    # common words split by OCR ("w e published", "o f the")
+    if len(PARTIDAS.findall(texto)) >= 2:
+        return 'OCR errors'
+    if not _combina(sem_html(titulo or ''), texto):
+        return 'does not match the title'
+    return None
+
+
 def limpar(texto, jats=False):
     """Remove JATS markup (Crossref), headings such as 'Abstract', HTML entities and the copyright notice."""
     if jats:
@@ -86,7 +141,22 @@ def limpar(texto, jats=False):
     texto = re.sub(r'\s+', ' ', texto).strip()
     texto = re.sub(r'^(?:abstract|summary)\s*[:.]?\s+', '', texto, flags=re.I)
     texto = re.sub(r'(\.\s*){2,}', '. ', texto)
-    return limpar_resumo(texto)
+    return _sem_cauda(limpar_resumo(texto))
+
+
+# What some sources append after the abstract: keywords, DOI link, publication dates
+CAUDA = re.compile(r'(?:\s*(?:key\s*-?\s*words?|palavras-chave|descriptors|index terms)\s*[:.\-—].*'
+                   r'|\s*(?:doi\s*:?\s*)?https?://\S+'
+                   r'|\s*publication history\b.*'
+                   r'|\s*(?:received|accepted|online|published)\s*:.*'
+                   r'|[\s_]+)$', re.I)
+
+
+def _sem_cauda(texto):
+    anterior = None
+    while texto != anterior:
+        anterior, texto = texto, CAUDA.sub('', texto).strip()
+    return texto
 
 
 # =====================================================
@@ -230,13 +300,15 @@ def preencher(registros, email=None, s2_chave=None, openalex_chave=None):
     """
     faltam = [r for r in registros if sem_resumo(r)]
     rel = {'without': len(faltam), 'filled': Counter(), 'only_other_language': 0,
-           'not_found': 0, 'no_id': 0, 'errors': []}
+           'not_found': 0, 'no_id': 0, 'errors': [], 'rejected': Counter(), 'notices': 0}
     print(f"\nFilling abstracts: {len(faltam)} of {len(registros)} records have none.")
     if not faltam:
         return rel
 
     outro_idioma = set()
-    pendentes = list(faltam)
+    avisos = [r for r in faltam if AVISO.match(sem_html(r.titulo or ''))]
+    rel['notices'] = len(avisos)
+    pendentes = [r for r in faltam if not AVISO.match(sem_html(r.titulo or ''))]
 
     def aplicar(fonte, achados, chave_de, jats=False):
         nonlocal pendentes
@@ -244,12 +316,17 @@ def preencher(registros, email=None, s2_chave=None, openalex_chave=None):
         for r in pendentes:
             bruto = achados.get(chave_de(r))
             texto = so_ingles(limpar(bruto, jats)) if bruto else ''
+            # PubMed is asked by PMID; the DOI sources may answer with another text
+            motivo = motivo_rejeicao(texto, r.titulo) if texto and fonte != 'PubMed' else None
+            if motivo:
+                rel['rejected'][motivo] += 1
+                texto = ''
             if texto:
                 r.extras += [('AB', texto), ('ABS', fonte)]
                 rel['filled'][fonte] += 1
                 outro_idioma.discard(id(r))
             else:
-                if bruto and len(limpar(bruto, jats)) >= MIN_RESUMO:
+                if bruto and not motivo and len(limpar(bruto, jats)) >= MIN_RESUMO:
                     outro_idioma.add(id(r))
                 resto.append(r)
         pendentes = resto
@@ -287,7 +364,7 @@ def preencher(registros, email=None, s2_chave=None, openalex_chave=None):
             print(f"  {fonte}: not available ({e}); going on with the next source")
         print(f"  {fonte}: {antes - len(pendentes)} filled, {len(pendentes)} still without abstract")
 
-    for r in pendentes:
+    for r in pendentes + avisos:
         if not (r.pmid or r.doi):
             rel['no_id'] += 1
         elif id(r) in outro_idioma:
@@ -297,7 +374,12 @@ def preencher(registros, email=None, s2_chave=None, openalex_chave=None):
     feitos = sum(rel['filled'].values())
     print(f"Abstracts filled: {feitos} of {len(faltam)} ("
           + ', '.join(f"{f}: {rel['filled'][f]}" for f in FONTES if rel['filled'][f]) + ')')
-    if pendentes:
-        print(f"Still without abstract: {len(pendentes)} ({rel['not_found']} not found, "
+    if rel['rejected']:
+        print(f"Texts discarded as not the abstract: {sum(rel['rejected'].values())} ("
+              + ', '.join(f"{m}: {n}" for m, n in rel['rejected'].most_common()) + ')')
+    if avisos:
+        print(f"Notices (retraction, erratum, correction) not filled: {len(avisos)}")
+    if pendentes or avisos:
+        print(f"Still without abstract: {len(pendentes) + len(avisos)} ({rel['not_found']} not found, "
               f"{rel['only_other_language']} only in another language, {rel['no_id']} without DOI or PMID)")
     return rel

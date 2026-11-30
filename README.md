@@ -119,8 +119,9 @@ The per-article tables in `PMID/` have the same columns except `articles`.
 
 **Text preparation (all modes)**
 1. Only the `TI` (title) and `AB` (abstract) fields are read.
-2. Unicode hyphens (`‐ ‑ ‒ −`) become `-`; en and em dashes (`– —`) become spaces.
-3. *Sand fly* variants (`sand fly`, `sand flies`, `sand-fly`, `sand-flies`, `sandflies`) are merged into **`sandfly`**. This is intentional for the sand fly literature; edit `normalizar_sandfly()` to change or remove it.
+2. HTML markup and entities (`<i>`, `<sup>`, `&amp;`), which Web of Science writes in titles and abstracts, are removed, so they do not become words (`sup`, `amp`).
+3. Unicode hyphens (`‐ ‑ ‒ −`) become `-`; en and em dashes (`– —`) become spaces.
+4. *Sand fly* variants (`sand fly`, `sand flies`, `sand-fly`, `sand-flies`, `sandflies`) are merged into **`sandfly`**. This is intentional for the sand fly literature; edit `normalizar_sandfly()` to change or remove it.
 
 **Word frequency, groups and `--articles`**
 - Text is lowercased; slashes and single quotes are split before tokenizing (NLTK `word_tokenize`).
@@ -407,6 +408,17 @@ Latin American journals often give the abstract in Portuguese or Spanish, or in 
 
 Publisher-deposited text is tried first. OpenAlex comes last because some of its abstracts were extracted from PDFs (`Lutzornyia` for *Lutzomyia*) and a few are not abstracts at all (the title in three languages, which the English check rejects). Europe PMC is not queried: it indexes PubMed and PubMed Central articles, which the PubMed lookup already covers.
 
+The DOI sources (Crossref, Semantic Scholar, OpenAlex) sometimes return another text of the article. Such a text is discarded and the next source is tried when it:
+- is a letter (it starts with *Dear Editor*, *To the Editor*, *Sir*);
+- is a machine-generated summary;
+- is the first page, with affiliations, dates of receipt and acceptance or the corresponding author;
+- has more than 6,000 characters (the full text);
+- does not end a sentence (a cut text);
+- has words split by OCR (*w e published*, *o f the*);
+- shares no word with the title. Errors in the sources themselves can give a record the abstract of another article.
+
+Keywords, a DOI link or publication dates written after the abstract are removed first. Notices of retraction, erratum or correction, which have no abstract of their own, are not looked up. PubMed, asked by PMID, is not checked this way. The number of discarded texts and notices is printed, kept in the search log and given in the methods text.
+
 Abstracts belong to their publishers. Use them for the analysis, but do not publish the filled files.
 
 ### API keys and e-mail
@@ -486,15 +498,19 @@ A variable set with `export` lasts until the terminal is closed and does not go 
 
 WoS and Scopus do not understand PubMed field tags such as `[tiab]`. A warning is printed when `-q` contains them; use `--wos-query` and `--scopus-query` to give each database its own query.
 
+In Scopus, `OR` is applied before `AND`, and words written side by side are joined by `AND`: `Nyssomyia umbratilis OR Lutzomyia umbratilis` means *Nyssomyia AND (umbratilis OR Lutzomyia) AND umbratilis*. A warning is printed when `OR` is next to unquoted words; write the phrases in quotes (`"Nyssomyia umbratilis" OR "Lutzomyia umbratilis"`) so that the three databases search the same thing.
+
 ### Duplicates
 
 An article found in more than one database is kept once. Databases are merged in a fixed order, PubMed > WoS > Scopus, then by file name, whatever the order in which the files are given, so the same files always give the same result. PubMed comes first because its records have MeSH terms and affiliations for every author. A later record is a duplicate of an earlier one when it has:
 
 1. the same PMID (WoS and Scopus records carry it when the article is in MEDLINE), or the same WoS UT or Scopus EID (overlapping exports of one database);
 2. the same DOI (case and `https://doi.org/` ignored);
-3. the same title, reduced to letters and digits (case and accents ignored), and publication years at most 1 apart. Titles shorter than 30 characters ("Editorial", "Erratum") are never compared this way.
+3. the same title, reduced to letters and digits (case, accents and HTML markup such as `<i>Leishmania</i>` ignored), publication years at most 1 apart, and the same journal. Titles shorter than 30 characters ("Editorial", "Erratum") are never compared this way.
 
-Records with different PMIDs are never merged, since a PMID identifies one article. A title match is also refused when both records have a DOI and the DOIs differ, so two articles that share a generic title in the same year stay separate.
+Two journals are the same when the records share an ISSN, when one name starts the other ("Biomedica" / "Biomedica : revista del Instituto Nacional de Salud"), or when most words of the shorter name are in the longer one. A title match is refused when the journals differ, so articles that share a generic title ("American cutaneous leishmaniasis") and a meeting abstract with the title of the full article published elsewhere stay separate; when a record has no journal, the title and year decide.
+
+Records with different PMIDs are not merged, since a PMID identifies one article, unless they share the DOI and the title (a wrong PMID in one database). A title match is also refused when both records have a DOI and the DOIs differ, unless they are the same publication: same year, journal, volume and first page (an article with a SciELO and a publisher DOI, or a DOI mistyped in one database).
 
 The kept record is written as it was (a PubMed record exactly as downloaded). It only gains `DB` (the databases where it was found) and, from its copies, `UT` and `TC` (WoS ID and times cited) and `EID` and `TCSC` (Scopus ID and cited by). Every removed record is listed in the `duplicates_removed` sheet of `<output>_prisma.xlsx` with the key that matched, and the counts per database are printed at the end.
 
@@ -528,6 +544,9 @@ python3 Jurumim_Revisor.py --screen Nyssomyia_all.txt Nyssomyia_all_prisma.xlsx 
 # mark only what goes out; keep the included and the records left unmarked
 python3 Jurumim_Revisor.py --screen Nyssomyia_all.txt Nyssomyia_all_prisma.xlsx --keep include unmarked
 
+# the same, also marking the records left unmarked as include in the PRISMA table
+python3 Jurumim_Revisor.py --screen Nyssomyia_all.txt Nyssomyia_all_prisma.xlsx --keep include unmarked --mark-unmarked-include
+
 python3 Jurumim_Revisor.py Nyssomyia_all_screened.txt general.xlsx --viewer
 ```
 
@@ -535,10 +554,11 @@ python3 Jurumim_Revisor.py Nyssomyia_all_screened.txt general.xlsx --viewer
 |---|---|
 | `--screen MERGED.txt PRISMA.xlsx` | Merged file and its PRISMA table |
 | `--keep include [maybe] [unmarked] [exclude]` | Decisions kept (default `include`); `unmarked` keeps the records with no decision |
+| `--mark-unmarked-include` | With `unmarked` in `--keep`: also writes `include` in the table for the records kept without a decision |
 | `--screen-out OUT.txt` | Output (default `<MERGED>_screened.txt`) |
 
 - Records are matched by `record_id`, the `PMID-` line of the merged file, whatever their database. Kept records are copied unchanged. The merged file is never modified, so the counts before screening remain available.
-- Records without a decision are left out and counted in a warning, unless `--keep` includes `unmarked`. With thousands of records it is often quicker to mark only the ones to exclude and keep the rest: `--keep include unmarked`. The PRISMA table still counts those records as not yet screened; to report them as included, fill `include` in the empty cells (in Excel: filter `screening_decision` on blanks, type `include` in the first cell and copy it down). Decisions are read without regard to case or surrounding spaces (` Include ` is `include`); any other value (`excl`) is reported and treated as not screened.
+- Records without a decision are left out and counted in a warning, unless `--keep` includes `unmarked`. With thousands of records it is often quicker to mark only the ones to exclude and keep the rest: `--keep include unmarked`. The PRISMA table is not changed and still counts them as not screened. With `--mark-unmarked-include`, the empty cells of those records are filled with `include` and their `notes` get "kept without a decision (--mark-unmarked-include)", so the PRISMA counts, the flow diagram and the methods text count them as included (the table must be closed in Excel). Decisions are read without regard to case or surrounding spaces (` Include ` is `include`); any other value (`excl`) is reported and treated as not screened.
 - A warning is also printed when the table has `record_id`s that are not in the merged file, which happens with the table of another merge.
 - Records without abstract are read from `<MERGED>_no_abstract.txt`. They come marked `exclude`; a record you change to `include` is copied to the screened file too, counted by its title, and a note says so.
 
@@ -569,14 +589,14 @@ python3 Jurumim_Revisor.py --suggest Nyssomyia_all.txt Nyssomyia_all_prisma.xlsx
 
 | Criteria file line | Meaning |
 |---|---|
-| `include: term, term` | At least one term must be in the title or abstract, otherwise exclude |
+| `include: term, term` | At least one term must be in the title, the abstract or the keywords (MeSH terms, author keywords, Keywords Plus), otherwise exclude |
 | `exclude: term, term` | Any of these terms gives exclude |
 | `years: 2000-2026` | Publication years kept (`2000-` or `-2026` for one bound) |
 | `exclude types: type, type` | Document types excluded besides the default ones |
 | `keep types: letter, note` | Default excluded types that should not be excluded |
-| `languages: English, Portuguese` | Languages kept without "maybe" |
+| `languages: English, Portuguese` | Languages kept without "maybe", by name or code (`Portuguese`, `por`, `pt` and `português` are the same) |
 
-Terms are matched as in `--ws`: whole words, case and hyphen variants ignored. Flags are added to the file's values. A record with an exclusion reason gets `exclude`; otherwise one with a "maybe" reason gets `maybe`; otherwise one with an inclusion term gets `include`; the rest get no suggestion. Columns: `rules_suggestion`, `rules_reason` (every reason found) and `rules_score` (inclusion terms found, or minus the number of exclusion reasons).
+Terms are matched as in `--ws`: whole words, case and hyphen variants ignored. Exclusion terms are looked for in the title and abstract only. An inclusion term found only in the keywords is reported as `term (keywords only)`: databases also match a search against their indexed keywords, which records downloaded without them (WoS Starter, personal Scopus key) do not carry. Flags are added to the file's values. A record with an exclusion reason gets `exclude`; otherwise one with a "maybe" reason gets `maybe`; otherwise one with an inclusion term gets `include`; the rest get no suggestion. Columns: `rules_suggestion`, `rules_reason` (every reason found) and `rules_score` (inclusion terms found, or minus the number of exclusion reasons).
 
 #### AI assistant (`--import-suggestions`)
 
@@ -589,11 +609,11 @@ python3 Jurumim_Revisor.py --import-suggestions ai_suggestions.csv Nyssomyia_all
 
 They go to `ai_suggestion`, `ai_reason`, `ai_evidence` and `ai_model` (`--ai-model` when the CSV has no `model` column). The CSV may use `,` or `;` (as Excel saves it in Portuguese). Rows with another suggestion, without `record_id`, or with a `record_id` that is not in the table are reported and skipped.
 
-The methods text of `--report` says how many records had suggestions from criteria and from a language model, and that every decision was made by the reviewers.
+The methods text of `--report` says how many records had suggestions from criteria and from a language model, and in how many records the final decision agrees with each. When an assistant recorded decisions at the reviewer's request (`notes` containing "AI suggestion accepted by reviewer"), it says so with their number.
 
 ### WoS fields in MEDLINE
 
-A WoS-only record gets its PMID when WoS has one, otherwise the UT without `WOS:` (`PMID- WOS000123456700001`), which is also its folder name in `PMID/`. A record with neither gets `WOSNOID` followed by a hash of its title, year, first author and journal, so its ID is the same on every run; two identical records without any ID get `_2`, `_3`. `AF` → `FAU`, `AU` → `AU`, and `C1` → `AD`, written after its own author, so the viewer still takes each author's country from that author's address only. Old WoS records whose `C1` names no authors keep their addresses, but without an owner. `SO` → `JT`, `J9` → `TA`, `DE` → `OT`, `DI` → `LID`/`AID`, `DT` → `PT`, `TC` → `TC`.
+A WoS-only record gets its PMID when WoS has one, otherwise the UT without `WOS:` (`PMID- WOS000123456700001`), which is also its folder name in `PMID/`. A record with neither gets `WOSNOID` followed by a hash of its title, year, first author and journal, so its ID is the same on every run; two identical records without any ID get `_2`, `_3`. The HTML markup of WoS titles and abstracts (`<i>`, `<sup>`, `&amp;`) is removed. `AF` → `FAU`, `AU` → `AU`, and `C1` → `AD`, written after its own author, so the viewer still takes each author's country from that author's address only. Old WoS records whose `C1` names no authors keep their addresses, but without an owner. `SO` → `JT`, `J9` → `TA`, `DE` → `OT`, `DI` → `LID`/`AID`, `DT` → `PT`, `TC` → `TC`.
 
 ### Scopus fields in MEDLINE
 
@@ -625,7 +645,7 @@ It writes `<input>_report/` next to the output table:
 
 ### Network
 
-Titles and abstracts are split into words as in the frequency table (same stopwords, `-sw` and `--lemma`). For every word, the word right before it and the word right after it are counted. Stopwords, generic words of scientific writing (*study*, *results*, *using*, *however*, reporting verbs such as *suggest*, *performed*, *obtained*...), headings of structured abstracts and tokens that are not words leave a gap, so two words count as a pair only when they are written side by side. Pairs seen at least `--net-min` times (default 3) are kept, then the `--net-max-nodes` most frequent words (default 300). Communities are found with the Louvain method (fixed seed, so the same input gives the same groups).
+Titles and abstracts are split into words as in the frequency table (same stopwords, `-sw` and `--lemma`). For every word, the word right before it and the word right after it are counted. Stopwords, generic words of scientific writing (*study*, *results*, *using*, *however*, reporting verbs such as *suggest*, *performed*, *obtained*...), headings of structured abstracts and tokens that are not words leave a gap, so two words count as a pair only when they are written side by side. Pairs seen at least `--net-min` times (default 3) are kept, then the `--net-max-nodes` most frequent words (default 300). Communities are found with the Louvain method and the words placed with fixed seeds, so the same input gives the same groups and the same drawing.
 
 The layout places each community on its own island; islands with more links between them are closer, and none overlaps. In the page, the size of a word is its frequency and the width of a link its number of co-occurrences; colours are communities (eight colours, the rest grey), and links inside a community take its colour. From afar, each island shows its two most frequent words; zooming in shows the words themselves, as many as fit without overlapping. Pointing at a word shows its name and its links; clicking it moves the view to it, shows only its name with its neighbours highlighted, and lists beside the drawing the words next to it (in the order they are usually written, with the count) and its most recent articles (record ID, year, title). Clicking a group in the legend zooms into it. The page opens with a minimum number of co-occurrences that keeps about 600 links at most; the slider goes down to the value of the run (`--net-min`). The mouse wheel zooms, dragging moves the view, and Esc goes back to the whole network. `--net-keep-generic` keeps the generic words.
 
@@ -690,7 +710,7 @@ From a local copy: `claude plugin marketplace add /path/to/Jurumim-Revisor`, `ge
 ```bash
 python3 initialize.py              # open the window
 python3 initialize.py --check      # only check what is installed
-python3 initialize.py --shortcut   # add it to the applications menu (Linux; on WSL also the Windows Start menu)
+python3 initialize.py --shortcut   # add it to the applications menu (Linux; on WSL also the Windows Start menu; on macOS ~/Applications/Jurumim Revisor.app)
 ```
 
 The window runs `Jurumim_Revisor.py` for you. Each page is one step of the review, written in plain language; the button at the bottom says what it will do (Search, Merge, Keep chosen articles, Analyse…) and its progress appears below it. *Show terminal commands* (bottom right) shows the exact command of the page, with a Copy button, and the option name next to each field, so any step can be repeated in a terminal. `Jurumim_Revisor.py` does not need the window.
@@ -710,6 +730,7 @@ The window runs `Jurumim_Revisor.py` for you. Each page is one step of the revie
 - Keys typed in the window are passed to the tool as environment variables (`WOS_API_KEY`, `SCOPUS_API_KEY`, ...), so they never appear in the command box or in the process list. Keys saved by the terminal tool are used as well. The window keeps its own settings (topic, query, options, but no keys) in `~/.jurumim_gui.json`.
 - Stop ends the running command and anything it started, such as the viewer.
 - The viewer opens in the browser by itself. Streamlit asks for an e-mail the first time it runs; the window has no terminal to answer, so it starts Streamlit in headless mode, which skips the question.
+- On macOS, `--shortcut` creates `~/Applications/Jurumim Revisor.app`, with the logo as its icon. It opens the window with the Python that ran the command (the virtual environment's, when there is one), so nothing has to be activated first; what the window would print in a terminal goes to `~/Library/Logs/Jurumim.log`.
 - Tkinter comes with Python on Windows and macOS; on Ubuntu, `sudo apt install python3-tk`. Pillow (in `requirements.txt`) draws the logo; without it the window opens without the logo.
 - On Linux, the `tk` package installed by default with conda has no font support, and the window opens in a single bitmap font. `python3 initialize.py --check` reports it, and `conda install -c conda-forge "tk=*=xft_*"` fixes it.
 
@@ -717,7 +738,7 @@ The window runs `Jurumim_Revisor.py` for you. Each page is one step of the revie
 
 Every source goes through the same path: its own format, then a dict of fields, then one MEDLINE record (`Registro`). Duplicate removal, the PRISMA table, `--screen` and the analysis only handle MEDLINE records, whatever database they came from.
 
-`databases/medline.py` holds `Registro`, one article with its comparison keys (`pmid`, `doi`, `titulo`, `ano`, the WoS `ut`/`tc`, the Scopus `eid`/`tc_scopus`) and the databases where it was found (`fontes`). A PubMed record keeps its original text (`bloco`); the others are `(tag, value)` pairs. `to_medline()` writes the record with `DB` and the IDs taken from its duplicates. `normalizar_doi` and `chave_titulo` (letters and digits only, no accents) build the keys. `ler_medline` splits a file on its `PMID-` lines, as the original reader does, and reads back the `DB`/`UT`/`TC`/`EID`/`TCSC` lines of a merged file, so a second merge adds nothing twice.
+`databases/medline.py` holds `Registro`, one article with its comparison keys (`pmid`, `doi`, `titulo`, `ano`, the WoS `ut`/`tc`, the Scopus `eid`/`tc_scopus`) and the databases where it was found (`fontes`). A PubMed record keeps its original text (`bloco`); the others are `(tag, value)` pairs. `to_medline()` writes the record with `DB` and the IDs taken from its duplicates. `normalizar_doi` and `chave_titulo` (letters and digits only, no accents, no HTML markup) build the keys; `sem_html` removes the markup and entities of WoS titles and abstracts. `ler_medline` splits a file on its `PMID-` lines, as the original reader does, and reads back the `DB`/`UT`/`TC`/`EID`/`TCSC` lines of a merged file, so a second merge adds nothing twice.
 
 `databases/wos.py` converts Web of Science records. WoS tags differ from MEDLINE, and some have a PubMed name with another meaning (`IS` is the issue, not the ISSN; `SO` the journal, not the citation; `PT` the letter "J"). `detectar_formato` tells plain text (`FN `) from tab-delimited (`PT\tAU`) and the encoding; `ler_wos_txt` reads two-letter tags, 3-space continuation lines and `ER`; `ler_wos_tab` reads one record per row. `_autores_e_enderecos` gives each `C1` address to the authors named in its brackets, and `wos_para_registro` translates tag by tag, writing each `AD` after its author. The Expanded and Starter API responses are turned into the same tags, so they go through the same translation.
 

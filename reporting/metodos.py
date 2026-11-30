@@ -63,6 +63,56 @@ def _fontes(log, lingua):
     return ' '.join(frases)
 
 
+def _descartados(r, en):
+    """Sentence on the texts from the DOI sources discarded as not the abstract, and the notices."""
+    n, avisos = sum((r.get('rejected') or {}).values()), r.get('notices') or 0
+    s = ''
+    if n:
+        s += (f" Texts returned by the DOI sources that were not the abstract of the record (letter or "
+              f"editorial text, the first page with affiliations, full or cut text, OCR errors, a "
+              f"machine-generated summary, or a text unrelated to the title) were discarded ({n:,}), and the "
+              f"next source was searched." if en else
+              f" Textos devolvidos pelas fontes consultadas por DOI que não eram o resumo do registro (texto de "
+              f"carta ou editorial, primeira página com afiliações, texto completo ou cortado, erros de OCR, "
+              f"resumo gerado por máquina ou texto sem relação com o título) foram descartados ({n:,}), e a "
+              f"fonte seguinte foi consultada.")
+    if avisos:
+        s += (f" Notices of retraction, erratum or correction ({avisos:,}) were not given an abstract." if en else
+              f" Avisos de retratação, errata ou correção ({avisos:,}) não receberam resumo.")
+    return s
+
+
+def _pct(a, b):
+    return f"{100 * a / b:.0f}%" if b else '0%'
+
+
+def _concordancia(c, en):
+    """How the final decisions compare with the suggestions, and who recorded them."""
+    partes = []
+    if c.get('ia_comparadas'):
+        partes.append(f"the final decision agreed with the language model's suggestion for {c['ia_concordam']:,} of "
+                      f"{c['ia_comparadas']:,} records ({_pct(c['ia_concordam'], c['ia_comparadas'])})" if en else
+                      f"a decisão final coincidiu com a sugestão do modelo de linguagem em {c['ia_concordam']:,} de "
+                      f"{c['ia_comparadas']:,} registros ({_pct(c['ia_concordam'], c['ia_comparadas'])})")
+    if c.get('regras_comparadas'):
+        partes.append(f"with the suggestion from the criteria for {c['regras_concordam']:,} of "
+                      f"{c['regras_comparadas']:,} ({_pct(c['regras_concordam'], c['regras_comparadas'])})" if en else
+                      f"com a sugestão dos critérios em {c['regras_concordam']:,} de {c['regras_comparadas']:,} "
+                      f"({_pct(c['regras_concordam'], c['regras_comparadas'])})")
+    s = ''
+    if partes:
+        s = ' ' + (' and ' if en else ' e ').join(partes) + '.'
+        s = s[0] + s[1].upper() + s[2:]
+    if c.get('ia_aceitas'):
+        s += (f" For {c['ia_aceitas']:,} records the reviewers accepted the model's suggestion as their decision, "
+              f"which the model then recorded in the table at their request." if en else
+              f" Em {c['ia_aceitas']:,} registros os revisores aceitaram a sugestão do modelo como decisão, "
+              f"registrada na tabela pelo modelo a pedido deles.")
+    s += (" Suggestions were checked by the reviewers, who were responsible for every final decision." if en else
+          " As sugestões foram conferidas pelos revisores, responsáveis por todas as decisões finais.")
+    return s
+
+
 def texto(lingua, log, contagens, analise):
     """
     lingua: 'en' or 'pt'. log: search log (or None). contagens: PRISMA counts
@@ -85,8 +135,10 @@ def texto(lingua, log, contagens, analise):
         if en:
             p.append(f"All records were converted to MEDLINE format and merged with Jurumim Revisor. Duplicates "
                      f"were identified, in this order, by PMID, Web of Science UT, Scopus EID, DOI, and title "
-                     f"reduced to letters and digits combined with a publication year at most one year apart; "
-                     f"records with different PMIDs, or with different DOIs in a title match, were never merged. "
+                     f"reduced to letters and digits (HTML markup removed) combined with a publication year at "
+                     f"most one year apart and the same journal. Records with different PMIDs were merged only "
+                     f"when they shared the DOI and the title; a title match between records with different DOIs "
+                     f"was accepted only for the same year, journal, volume and first page. "
                      f"The record from the database of highest priority was kept (PubMed > Web of Science > "
                      f"Scopus). Of {log['identified']:,} records identified, {log['duplicates']['total']:,} "
                      f"duplicates were removed" + (f" ({detalhe})" if detalhe else '') +
@@ -94,9 +146,11 @@ def texto(lingua, log, contagens, analise):
         else:
             p.append(f"Todos os registros foram convertidos para o formato MEDLINE e mesclados com o Jurumim "
                      f"Revisor. As duplicatas foram identificadas, nesta ordem, por PMID, UT do Web of Science, "
-                     f"EID do Scopus, DOI e título reduzido a letras e dígitos combinado com ano de publicação "
-                     f"com diferença de no máximo um ano; registros com PMIDs diferentes, ou com DOIs diferentes "
-                     f"numa coincidência de título, nunca foram unidos. Manteve-se o registro da base de maior "
+                     f"EID do Scopus, DOI e título reduzido a letras e dígitos (sem marcação HTML) combinado com "
+                     f"ano de publicação com diferença de no máximo um ano e mesma revista. Registros com PMIDs "
+                     f"diferentes só foram unidos quando tinham o mesmo DOI e o mesmo título; uma coincidência de "
+                     f"título entre registros com DOIs diferentes só foi aceita para o mesmo ano, revista, volume e "
+                     f"primeira página. Manteve-se o registro da base de maior "
                      f"prioridade (PubMed > Web of Science > Scopus). Dos {log['identified']:,} registros "
                      f"identificados, {log['duplicates']['total']:,} duplicatas foram removidas" +
                      (f" ({detalhe})" if detalhe else '') + f", restando {log['unique']:,} registros únicos.")
@@ -117,16 +171,24 @@ def texto(lingua, log, contagens, analise):
                 frases.append(f"Missing abstracts were then searched, in this order, in PubMed (by PMID), Crossref, "
                               f"Semantic Scholar and OpenAlex (by DOI), keeping the first English abstract found; "
                               f"sentences in Portuguese, Spanish or French were removed. {total:,} abstracts were "
-                              f"retrieved ({fontes}).")
+                              f"retrieved ({fontes})." + _descartados(r, en))
             else:
                 frases.append(f"Os resumos ausentes foram então buscados, nesta ordem, no PubMed (por PMID), "
                               f"Crossref, Semantic Scholar e OpenAlex (por DOI), mantendo o primeiro resumo em "
                               f"inglês encontrado; frases em português, espanhol ou francês foram removidas. "
-                              f"{total:,} resumos foram recuperados ({fontes}).")
+                              f"{total:,} resumos foram recuperados ({fontes})." + _descartados(r, en))
         if log['without_abstract'] and not log['kept_without_abstract']:
-            frases.append(f"{log['without_abstract']:,} records still without an abstract were excluded from "
-                          f"the analysis." if en else
-                          f"{log['without_abstract']:,} registros ainda sem resumo foram excluídos da análise.")
+            # the table tells how many of them stayed excluded: a reviewer may have kept some
+            sem = log['without_abstract']
+            excl = min(contagens['sem_resumo'], sem) if contagens else sem
+            if excl == sem:
+                frases.append(f"{sem:,} records still without an abstract were excluded from the analysis." if en
+                              else f"{sem:,} registros ainda sem resumo foram excluídos da análise.")
+            else:
+                frases.append(f"{sem:,} records were still without an abstract; {excl:,} of them were excluded "
+                              f"and {sem - excl:,} were kept by the reviewers after screening their titles." if en
+                              else f"{sem:,} registros continuaram sem resumo; {excl:,} deles foram excluídos e "
+                              f"{sem - excl:,} foram mantidos pelos revisores após a triagem do título.")
         if frases:
             p.append(' '.join(frases))
     else:
@@ -141,6 +203,9 @@ def texto(lingua, log, contagens, analise):
                  f"{c['sem_resumo'] + c['excluidos']:,} were excluded ({c['sem_resumo']:,} without an abstract) "
                  f"and {c['incluidos']:,} were included" + (f", with {c['talvez']:,} left as uncertain" if c['talvez']
                                                             else '') + ".")
+            if c.get('sem_decisao'):
+                s += (f" The {c['sem_decisao']:,} records left without a decision during screening were kept and "
+                      f"counted as included.")
             if c['pendentes']:
                 s += f" {c['pendentes']:,} records had not been screened when this text was generated."
             s += (" Records sought for retrieval, assessed in full text and excluded with reasons: "
@@ -150,6 +215,9 @@ def texto(lingua, log, contagens, analise):
                  f"{c['sem_resumo'] + c['excluidos']:,} foram excluídos ({c['sem_resumo']:,} sem resumo) e "
                  f"{c['incluidos']:,} foram incluídos" + (f", com {c['talvez']:,} mantidos como incertos"
                                                           if c['talvez'] else '') + ".")
+            if c.get('sem_decisao'):
+                s += (f" Os {c['sem_decisao']:,} registros deixados sem decisão na triagem foram mantidos e "
+                      f"contados como incluídos.")
             if c['pendentes']:
                 s += f" {c['pendentes']:,} registros ainda não haviam sido triados quando este texto foi gerado."
             s += (" Registros buscados para leitura, avaliados no texto completo e excluídos com motivos: "
@@ -161,14 +229,14 @@ def texto(lingua, log, contagens, analise):
                       (" and" if c.get('sugestoes_regras') and c.get('sugestoes_ia') else '') +
                       (f" from a language model ({c['sugestoes_ia']:,} records{', ' + c['modelo_ia'] if c.get('modelo_ia') else ''})"
                        if c.get('sugestoes_ia') else '') +
-                      "; every decision was made by the reviewers.")
+                      "." + _concordancia(c, en))
             else:
                 s += (" A triagem contou com sugestões" +
                       (f" de critérios predefinidos ({c['sugestoes_regras']:,} registros)" if c.get('sugestoes_regras') else '') +
                       (" e" if c.get('sugestoes_regras') and c.get('sugestoes_ia') else '') +
                       (f" de um modelo de linguagem ({c['sugestoes_ia']:,} registros{', ' + c['modelo_ia'] if c.get('modelo_ia') else ''})"
                        if c.get('sugestoes_ia') else '') +
-                      "; todas as decisões foram tomadas pelos revisores.")
+                      "." + _concordancia(c, en))
         p.append(s)
 
     # 4. Text analysis

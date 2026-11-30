@@ -25,12 +25,54 @@ TIPOS_EXCLUIR = ['erratum', 'correction', 'retraction', 'retracted publication',
                  'letter', 'news', 'biography', 'biographical-item', 'obituary', 'interview',
                  'meeting abstract', 'note', 'book review', 'conference review']
 TIPOS_TALVEZ = ['review', 'meta-analysis']
-INGLES = {'eng', 'english', 'en'}
+# Languages as written by PubMed (ISO 639-2 codes), WoS and Scopus (names), with the
+# two-letter codes and the Portuguese and Spanish names, so that "Portuguese", "por",
+# "pt" and "português" in a criteria file all mean the same language.
+IDIOMAS = {
+    'english': ['eng', 'en', 'ingles', 'inglés'],
+    'portuguese': ['por', 'pt', 'portugues', 'português'],
+    'spanish': ['spa', 'es', 'espanhol', 'español', 'espanol'],
+    'french': ['fre', 'fra', 'fr', 'frances', 'francês', 'francés'],
+    'german': ['ger', 'deu', 'de', 'alemao', 'alemão', 'alemán'],
+    'italian': ['ita', 'it', 'italiano'],
+    'dutch': ['dut', 'nld', 'nl'],
+    'russian': ['rus', 'ru'],
+    'chinese': ['chi', 'zho', 'zh'],
+    'japanese': ['jpn', 'ja'],
+    'korean': ['kor', 'ko'],
+    'polish': ['pol', 'pl'],
+    'czech': ['cze', 'ces', 'cs'],
+    'turkish': ['tur', 'tr'],
+    'persian': ['per', 'fas', 'fa'],
+    'arabic': ['ara', 'ar'],
+    'hungarian': ['hun', 'hu'],
+    'croatian': ['hrv', 'hr'],
+    'ukrainian': ['ukr', 'uk'],
+}
+_IDIOMA = {nome: nome for nome in IDIOMAS}
+_IDIOMA.update({v: nome for nome, vs in IDIOMAS.items() for v in vs})
+
+
+def idioma(valor):
+    """Canonical (English) name of a language written as a code or a name."""
+    v = valor.strip().lower()
+    return _IDIOMA.get(v, v)
+
+
+def idiomas_do_registro(campos):
+    """Languages of a record; Scopus may write several in one LA line ("English; Portuguese")."""
+    return [idioma(p) for v in campos.get('LA', []) for p in re.split(r'[;,]', v) if p.strip()]
+
+
+# Keyword fields searched for inclusion terms besides title and abstract:
+# MeSH terms (PubMed), author keywords (OT: PubMed, WoS DE, Scopus) and WoS Keywords Plus.
+CAMPOS_CHAVE = ('MH', 'OT', 'ID')
 
 MODELO_CRITERIOS = """# Screening criteria for Jurumim Revisor (--suggest MERGED.txt PRISMA.xlsx --criteria THIS_FILE)
 # One criterion per line, "name: values". Lines starting with # are ignored.
-# Terms are matched literally in title and abstract, as --ws does (case and hyphen
-# variants ignored; whole words only).
+# Terms are matched literally, as --ws does (case and hyphen variants ignored; whole
+# words only): exclusion terms in title and abstract, inclusion terms also in the
+# keywords (MeSH terms, author keywords).
 
 # At least one of these terms must appear, otherwise "exclude":
 include:
@@ -48,7 +90,8 @@ exclude types:
 # Document types that should not get the default "exclude" (e.g. letter, note):
 keep types:
 
-# Languages kept without "maybe" (default: English):
+# Languages kept without "maybe" (default: English), by name or code
+# (English, Portuguese, Spanish, French... or eng, por, spa, fre...):
 languages:
 """
 
@@ -91,6 +134,7 @@ def _tem_tipo(tipos, lista):
 def avaliar(campos, criterios, compilar_termo, normalizar):
     """(suggestion, reason, score) of one record."""
     texto = (normalizar(' '.join(campos.get('TI', []))) + ' ' + normalizar(' '.join(campos.get('AB', [])))).lower()
+    chaves = normalizar(' ; '.join(v for t in CAMPOS_CHAVE for v in campos.get(t, []))).lower()
     tipos = campos.get('PT', [])
     motivos_excluir, motivos_talvez, achados = [], [], []
 
@@ -110,10 +154,8 @@ def avaliar(campos, criterios, compilar_termo, normalizar):
         if (inicio and a < inicio) or (fim and a > fim):
             motivos_excluir.append(f"year {a} outside {inicio or ''}-{fim or ''}")
 
-    idiomas = [l.lower() for l in campos.get('LA', [])]
-    aceitos = {l.lower() for l in criterios['languages']} or INGLES
-    if criterios['languages'] and 'english' in aceitos:
-        aceitos |= INGLES
+    idiomas = idiomas_do_registro(campos)
+    aceitos = {idioma(l) for l in criterios['languages']} or {'english'}
     if idiomas and not any(l in aceitos for l in idiomas):
         motivos_talvez.append(f"language: {', '.join(campos.get('LA', []))}")
 
@@ -121,8 +163,11 @@ def avaliar(campos, criterios, compilar_termo, normalizar):
         if compilar_termo(termo).search(texto):
             motivos_excluir.append(f"exclusion term: {termo}")
     for termo in criterios['include']:
-        if compilar_termo(termo).search(texto):
+        padrao = compilar_termo(termo)
+        if padrao.search(texto):
             achados.append(termo)
+        elif chaves and padrao.search(chaves):
+            achados.append(f"{termo} (keywords only)")
     if criterios['include'] and not achados:
         motivos_excluir.append('no inclusion term')
 

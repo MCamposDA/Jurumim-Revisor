@@ -8,12 +8,18 @@ A later record is a duplicate when it shares, in this order:
   1. PMID (WoS and Scopus records carry the PMID when the article is also in
      MEDLINE), or the WoS UT / Scopus EID (overlapping exports of one database)
   2. DOI (case and "https://doi.org/" prefixes ignored)
-  3. title + year: same title once reduced to letters and digits, and
-     publication years at most 1 apart (epub vs print year). Titles shorter
-     than MIN_TITULO characters ("Editorial", "Erratum") are never matched this way.
+  3. title + year: same title once reduced to letters and digits (HTML markup
+     removed), and publication years at most 1 apart (epub vs print year). Titles
+     shorter than MIN_TITULO characters ("Editorial", "Erratum") are never matched this way.
+     The match is refused when the two journals differ (a short generic title such as
+     "American cutaneous leishmaniasis" is shared by different articles, and a meeting
+     abstract shares the title of the full article published elsewhere).
 
-Records with different PMIDs are never merged, and a title match is refused
-when both records have DOIs and they differ (see _conflito).
+Records with different PMIDs are not merged, unless they share the DOI and the title
+(a wrong PMID in one database). A title match is refused when both records have DOIs
+and they differ, unless the two are the same publication: same year, journal, volume
+and first page (one article with two DOIs, or a DOI mistyped in one database).
+See _conflito.
 
 The kept record is not rewritten: it only gains DB (all sources it was found in)
 and, from a WoS duplicate, UT and TC (times cited); from a Scopus duplicate,
@@ -23,7 +29,10 @@ When the kept record has no abstract and the duplicate has one in English, the
 kept record takes it (AB, with ABS = "<database> (duplicate record)"), e.g. a
 WoS Starter record kept over the Scopus CSV record of the same article.
 """
-from .medline import _campos, chave_titulo
+import re
+import unicodedata
+
+from .medline import _campos, chave_titulo, sem_html
 
 MIN_TITULO = 30
 NOME_BASE = {'PubMed': 'PubMed', 'WOS': 'Web of Science', 'Scopus': 'Scopus'}
@@ -34,15 +43,74 @@ def _resumo(r):
     return ' '.join(c.get('AB', [])).strip(), (c.get('ABS') or [None])[0]
 
 
+# Words left out when comparing journal names
+_PALAVRAS_REVISTA = {'the', 'and', 'of', 'de', 'da', 'do', 'del', 'des', 'la', 'le', 'y', 'e', 'et',
+                     'journal', 'revista', 'international', 'annals', 'annales'}
+
+
+def _biblio(r):
+    """ISSNs, journal name, volume and first page of a record (computed once)."""
+    if not hasattr(r, '_biblio'):
+        c = _campos(r.to_medline())
+        issn = {re.sub(r'[^0-9X]', '', x.upper()) for v in c.get('IS', [])
+                for x in re.findall(r'\b\d{4}-?\d{3}[\dXx]\b', v)}
+        nome = sem_html((c.get('JT') or c.get('TA') or [''])[0])
+        nome = unicodedata.normalize('NFKD', nome.lower())
+        nome = ''.join(ch for ch in nome if not unicodedata.combining(ch))
+        nome = re.sub(r'^the\s+', '', nome)
+        volume = re.sub(r'[^0-9a-z]', '', (c.get('VI') or [''])[0].lower())
+        pagina = re.sub(r'[^0-9a-z]', '', re.split(r'[-–]', (c.get('PG') or [''])[0])[0].lower())
+        r._biblio = (issn, nome, volume, pagina)
+    return r._biblio
+
+
+def mesma_revista(a, b):
+    """
+    True / False when the journals of two records are known to be the same / different;
+    None when one of them has no journal. Shared ISSN, one name starting the other
+    ("Biomedica" / "Biomedica : revista del Instituto...") or most of the words of the
+    shorter name in the longer one count as the same journal.
+    """
+    ia, na = _biblio(a)[:2]
+    ib, nb = _biblio(b)[:2]
+    if ia & ib:
+        return True
+    ca, cb = re.sub(r'[^a-z0-9]', '', na), re.sub(r'[^a-z0-9]', '', nb)
+    if not ca or not cb:
+        return None
+    if ca.startswith(cb) or cb.startswith(ca):
+        return True
+    pa = {w for w in re.findall(r'[a-z]{3,}', na) if w not in _PALAVRAS_REVISTA}
+    pb = {w for w in re.findall(r'[a-z]{3,}', nb) if w not in _PALAVRAS_REVISTA}
+    if not pa or not pb:
+        return None
+    return len(pa & pb) / min(len(pa), len(pb)) >= 0.6
+
+
+def mesma_publicacao(a, b):
+    """Same year, journal, volume and first page: the same article whatever its DOI."""
+    _, _, va, pa = _biblio(a)
+    _, _, vb, pb = _biblio(b)
+    return (a.ano is not None and a.ano == b.ano and mesma_revista(a, b) is True
+            and bool(va) and va == vb and bool(pa) and pa == pb)
+
+
 def _conflito(a, b, por_titulo=False):
     """
-    True when two records cannot be the same article: different PMIDs (a PMID
-    belongs to one article) or, for a title match, different DOIs. Generic
-    titles are often shared by different articles of the same year.
+    True when two records cannot be the same article:
+    - different PMIDs (a PMID belongs to one article), unless the two share the DOI
+      and the title: one of the databases gave the article a wrong PMID;
+    - for a title match: different journals, or different DOIs unless both are the
+      same publication (same year, journal, volume and first page).
     """
     if a.pmid and b.pmid and a.pmid != b.pmid:
+        if not (a.doi and a.doi == b.doi and chave_titulo(a.titulo) == chave_titulo(b.titulo)):
+            return True
+    if not por_titulo:
+        return False
+    if mesma_revista(a, b) is False:
         return True
-    return por_titulo and bool(a.doi and b.doi and a.doi != b.doi)
+    return bool(a.doi and b.doi and a.doi != b.doi) and not mesma_publicacao(a, b)
 
 
 def remover_duplicatas(registros):

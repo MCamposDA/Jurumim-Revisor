@@ -269,7 +269,7 @@ class App:
             'scopus_view': 'complete', 'scopus_insttoken': '', 'scopus_query': '',
             'preencher': True, 'manter_sem_resumo': False, 'salvar_chaves': False,
             'merge_out': '', 'mesclado': '', 'prisma': '', 'screen_out': '',
-            'keep_include': True, 'keep_maybe': False, 'keep_exclude': False, 'keep_unmarked': False,
+            'keep_include': True, 'keep_maybe': False, 'keep_exclude': False, 'keep_unmarked': False, 'marcar_include': False,
             'entrada': '', 'saida': 'general.xlsx', 'modo': 'frequency', 'stopwords': '',
             'stopword_file': '', 'lemma': False, 'articles': False, 'viewer': False,
             'arquivo_preencher': '', 'fill_out': '', 's2_apikey': '', 'openalex_apikey': '',
@@ -606,9 +606,12 @@ class App:
         for chave, texto in (('keep_include', 'include'), ('keep_maybe', 'maybe'),
                              ('keep_unmarked', 'not marked'), ('keep_exclude', 'exclude')):
             ttk.Checkbutton(q, text=texto, variable=self.v[chave]).pack(side='left', padx=(0, 16))
-        self._dica(b, 'With many articles, mark only the ones to exclude and keep include + not marked. '
-                      'Articles without abstract are already marked exclude.', '--keep', 1)
-        self._campo(b, 2, 'Name', 'screen_out', 'Optional. Default: <merged file>_screened.txt', '--screen-out',
+        self._dica(b, 'With many articles, mark only the ones to exclude and keep include + not marked. Articles '
+                      'without abstract are already marked exclude.', '--keep', 1)
+        self._opcao(b, 2, 'Mark the articles not marked as include in the PRISMA table', 'marcar_include',
+                    'Only with "not marked". Off: the table is not changed and counts them as not screened.',
+                    '--mark-unmarked-include')
+        self._campo(b, 4, 'Name', 'screen_out', 'Optional. Default: <merged file>_screened.txt', '--screen-out',
                     largura=40)
 
         b = self._secao(p, 'Get suggestions first (optional)')

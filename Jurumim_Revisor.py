@@ -99,7 +99,9 @@ def normalizar_hifens(texto):
 
 
 def normalizar(texto):
-    return normalizar_sandfly(normalizar_hifens(texto))
+    # HTML markup of Web of Science titles (<i>, <sup>, &amp;) would become words
+    from databases.medline import sem_html
+    return normalizar_sandfly(normalizar_hifens(sem_html(texto)))
 
 
 def lematizar(palavra):
@@ -390,13 +392,31 @@ def _coletar_ids(query, inicio, fim, ids):
     _coletar_ids(query, meio + timedelta(days=1), fim, ids)
 
 
-def nome_arquivo_query(query):
-    """File-system safe name for a query."""
-    nome = re.sub(r'[^\w.-]+', '_', query).strip('_.')[:80]
-    return f"Pubmed_{nome or 'query'}.txt"
+MERGE_OUT_PADRAO = 'Merged_records.txt'
 
 
-def baixar_pubmed(query, email, apikey=None):
+def nome_arquivo_query(query, limite=40):
+    """
+    Short file-system safe name for a query: its words without operators
+    (AND, OR, NOT), field tags ([tiab], TS=, TITLE-ABS-KEY) or repetitions, up to
+    `limite` characters. "Nyssomyia umbratilis" OR "Lutzomyia umbratilis" ->
+    Pubmed_Nyssomyia_umbratilis_Lutzomyia.txt
+    """
+    texto = re.sub(r'\[[^\]]*\]', ' ', query)
+    texto = re.sub(r'\b[A-Z]+(?:-[A-Z]+)*\s*[=(]', ' ', texto)
+    palavras, vistas = [], set()
+    for p in re.findall(r'\w[\w.-]*', texto):
+        p = p.strip('.-')
+        if not p or p.upper() in ('AND', 'OR', 'NOT') or p.lower() in vistas:
+            continue
+        if palavras and len('_'.join(palavras + [p])) > limite:
+            break
+        vistas.add(p.lower())
+        palavras.append(p)
+    return f"Pubmed_{'_'.join(palavras)[:limite] or 'query'}.txt"
+
+
+def baixar_pubmed(query, email, apikey=None, fname=None):
     """
     Download every record of a PubMed query in MEDLINE format.
 
@@ -436,7 +456,7 @@ def baixar_pubmed(query, email, apikey=None):
     if n_baixados != total:
         print(f"Warning: PubMed reports {total} records, {n_baixados} were downloaded.")
 
-    fname = nome_arquivo_query(query)
+    fname = fname or nome_arquivo_query(query)
     Path(fname).write_text(data, encoding='utf-8')
     print(f"Saved: {fname} ({n_baixados} records)")
     return fname
@@ -574,7 +594,7 @@ def baixar_varias(dbs, query, args):
     from databases.wos import query_wos
 
     def pubmed():
-        fname = baixar_pubmed(query, args.email, args.apikey)
+        fname = baixar_pubmed(query, args.email, args.apikey, fname=base)
         return ler_medline(Path(fname).read_text(encoding='utf-8')) if fname else []
 
     def wos():
@@ -597,6 +617,14 @@ def baixar_varias(dbs, query, args):
                    f"{args.scopus_key} key" + (f", {args.scopus_view} view" if args.scopus_key == 'institutional'
                                                else '')),
     }
+    # file names: from --merge-out when given (Merged_X.txt -> Pubmed_X.txt, WOS_X.txt...),
+    # otherwise from the words of the query
+    if args.merge_out != MERGE_OUT_PADRAO:
+        tronco = re.sub(r'^Merged_', '', Path(args.merge_out).stem) or 'records'
+        base, mesclado = f"Pubmed_{tronco}.txt", args.merge_out
+    else:
+        base = nome_arquivo_query(query)
+        mesclado = base.replace('Pubmed_', 'Merged_', 1)
     grupos, falhas, origens = [], [], []
     for db, rotulo, baixar, prefixo in etapas:
         if db not in dbs:
@@ -607,7 +635,7 @@ def baixar_varias(dbs, query, args):
             print(f"{rotulo} failed: {e}\n  Going on with the other databases.")
             falhas.append(rotulo)
             continue
-        nome = nome_arquivo_query(query).replace('Pubmed_', prefixo or 'Pubmed_', 1)
+        nome = base.replace('Pubmed_', prefixo or 'Pubmed_', 1)
         if regs and prefixo:
             escrever_medline(regs, nome)
             print(f"Saved: {nome} ({len(regs)} records, MEDLINE format)")
@@ -618,7 +646,7 @@ def baixar_varias(dbs, query, args):
         print("Nothing found in any database." if not falhas else
               f"No records: {', '.join(falhas)} failed.")
         return 1
-    combinar(grupos, nome_arquivo_query(query).replace('Pubmed_', 'Merged_', 1), args, origens)
+    combinar(grupos, mesclado, args, origens)
     if falhas:
         print(f"\nWarning: merged WITHOUT {', '.join(falhas)} (failed above). Fix the problem and "
               f"run again, or add that database later with --merge.")
@@ -667,7 +695,7 @@ def modo_merge(arquivos, destino, args=None):
 DECISOES = ('include', 'exclude', 'maybe')
 
 
-def modo_screen(entrada, planilha, manter, destino):
+def modo_screen(entrada, planilha, manter, destino, marcar_include=False):
     """
     --screen: copy to `destino` only the records whose screening_decision in the
     PRISMA table is one of `manter`. Records are matched by record_id, the PMID-
@@ -678,8 +706,10 @@ def modo_screen(entrada, planilha, manter, destino):
     exclude in the table; one changed to include there is brought back.
 
     'unmarked' in `manter` also keeps the records whose decision is empty (for
-    large searches screened by exclusion: mark only what goes out). Values that
-    are not a decision ('excl') are never kept.
+    large searches screened by exclusion: mark only what goes out). The table is
+    not changed, unless `marcar_include` (--mark-unmarked-include): then include is
+    written in their empty cells, so the PRISMA counts, the diagram and the methods
+    text count them as included. Values that are not a decision ('excl') are never kept.
     """
     try:
         df = pd.read_excel(planilha, sheet_name='records', dtype=str, keep_default_na=False)
@@ -717,7 +747,7 @@ def modo_screen(entrada, planilha, manter, destino):
         print(f"Warning: unknown decisions treated as not screened: {', '.join(invalidas)}")
 
     contagem = Counter()
-    mantidos = []
+    mantidos, sem_decisao = [], []
     sem_ab_mantidos = 0
     for i, (bloco, id_) in enumerate(zip(blocos, id_do_bloco)):
         d = decisao_por_id.get(id_, '')
@@ -726,6 +756,8 @@ def modo_screen(entrada, planilha, manter, destino):
         if d in manter:
             mantidos.append(bloco.rstrip('\n'))
             sem_ab_mantidos += i >= sem_ab_inicio
+            if d == 'unmarked' and id_ in decisao_por_id:
+                sem_decisao.append(id_)
 
     extra = f" + {len(blocos_sem_ab)} without abstract in {sem_ab_arq.name}" if blocos_sem_ab else ''
     print(f"Records in {entrada}: {sem_ab_inicio}{extra}")
@@ -738,9 +770,19 @@ def modo_screen(entrada, planilha, manter, destino):
     if contagem['unmarked'] and 'unmarked' not in manter:
         print(f"Warning: {contagem['unmarked']} records have no decision and were left out "
               f"(--keep ... unmarked keeps them).")
-    elif contagem['unmarked']:
-        print(f"Note: {contagem['unmarked']} records without a decision were kept (unmarked); the PRISMA "
-              f"table still counts them as not yet screened.")
+    elif sem_decisao and not marcar_include:
+        print(f"Note: {len(sem_decisao)} records without a decision were kept (unmarked); the PRISMA table "
+              f"still counts them as not yet screened (--mark-unmarked-include marks them include there).")
+    elif sem_decisao:
+        from databases.prisma import marcar_sem_decisao, NOTA_SEM_DECISAO
+        try:
+            n = marcar_sem_decisao(planilha, sem_decisao)
+            print(f"Note: {n} records without a decision were kept and marked include in {planilha} "
+                  f"(notes: \"{NOTA_SEM_DECISAO}\"), so the PRISMA counts include them.")
+        except PermissionError:
+            print(f"Warning: {len(sem_decisao)} records without a decision were kept, but {planilha} could not "
+                  f"be written (is it open in Excel?). Close it and run --screen again so the PRISMA counts "
+                  f"include them.")
     if not mantidos:
         print(f"No record marked {' / '.join(manter)}; nothing written.")
         return 1
@@ -988,12 +1030,16 @@ def criar_parser():
                                                '(default: -q wrapped as TITLE-ABS-KEY(...))')
     parser.add_argument('--merge', nargs='+', metavar='FILE',
                         help='merge PubMed, Web of Science and Scopus export files without duplicates')
-    parser.add_argument('--merge-out', default='Merged_records.txt', metavar='OUT.txt',
-                        help='output of --merge (default: Merged_records.txt)')
+    parser.add_argument('--merge-out', default=MERGE_OUT_PADRAO, metavar='OUT.txt',
+                        help='output of --merge (default: Merged_records.txt); with -p --db, the name of the '
+                             'merged file, and of the per-database files (Merged_X.txt -> Pubmed_X.txt, WOS_X.txt)')
     parser.add_argument('--screen', nargs=2, metavar=('MERGED.txt', 'PRISMA.xlsx'),
                         help='keep only the records screened in the PRISMA table (see --keep)')
     parser.add_argument('--keep', nargs='+', choices=list(DECISOES) + ['unmarked'], default=['include'],
                         help='screening decisions kept by --screen (default: include); unmarked = records with no decision')
+    parser.add_argument('--mark-unmarked-include', action='store_true',
+                        help='with --screen --keep ... unmarked: also write include in the PRISMA table for the '
+                             'records kept without a decision')
     parser.add_argument('--screen-out', metavar='OUT.txt',
                         help='output of --screen (default: <MERGED>_screened.txt)')
     parser.add_argument('--fill-abstracts', nargs='?', const=True, default=None, metavar='FILE',
@@ -1243,7 +1289,8 @@ def main(argv=None):
         nome = Path(entrada).stem + '_screened.txt'
         destino = args.screen_out or (nome if args.outdir else str(Path(entrada).with_name(nome)))
         try:
-            return modo_screen(entrada, planilha, list(dict.fromkeys(args.keep)), destino)
+            return modo_screen(entrada, planilha, list(dict.fromkeys(args.keep)), destino,
+                               args.mark_unmarked_include)
         except ValueError as e:
             parser.error(str(e))
 

@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .medline import Registro, id_sem_identificador
+from .medline import Registro, id_sem_identificador, sem_html
 
 # Tags that hold one value per line in the plain text export
 TAGS_LISTA = {'AU', 'AF', 'BA', 'BF', 'BE', 'CA', 'GP', 'C1', 'CR'}
@@ -199,7 +199,9 @@ def wos_para_registro(campos):
             linhas.append((tag_med, _um(campos, tag_wos)))
     if ano:
         linhas.append(('DP', f"{ano} {pd_}".strip()))
-    linhas.append(('TI', _um(campos, 'TI')))
+    # WoS writes titles and abstracts with HTML markup (<i>Leishmania</i>, &amp;)
+    titulo = sem_html(_um(campos, 'TI')).strip()
+    linhas.append(('TI', titulo))
     bp, ep = _um(campos, 'BP'), _um(campos, 'EP')
     pg = f"{bp}-{ep}" if bp and ep else bp or _um(campos, 'AR')
     if pg:
@@ -207,7 +209,7 @@ def wos_para_registro(campos):
     if doi:
         linhas.append(('LID', f"{doi} [doi]"))
     if _um(campos, 'AB'):
-        linhas.append(('AB', _um(campos, 'AB')))
+        linhas.append(('AB', sem_html(_um(campos, 'AB')).strip()))
 
     autores, soltos = _autores_e_enderecos(campos)
     linhas += [('AD', a) for a in soltos]
@@ -231,7 +233,7 @@ def wos_para_registro(campos):
         linhas.append(('TC', tc))
 
     return Registro('WOS', id_, linhas=linhas, pmid=pm or None, doi=doi,
-                    titulo=_um(campos, 'TI'), ano=int(ano) if ano.isdigit() else None,
+                    titulo=titulo, ano=int(ano) if ano.isdigit() else None,
                     ut=ut or None, tc=tc or None)
 
 

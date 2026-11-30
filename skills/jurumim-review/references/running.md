@@ -49,12 +49,13 @@ Saved keys are used by later runs, also with `--no-prompt`.
 ## 3. Commands of each step
 
 Show the command and what it will do before running it: downloads take minutes and use
-API quotas. Outputs are named after the query (non-word characters become `_`):
-`Pubmed_<q>.txt`, `WOS_<q>.txt`, `Scopus_<q>.txt` and the merge `Merged_<q>.txt`.
+API quotas. With `--merge-out Merged_<Topic>.txt` the outputs are `Pubmed_<Topic>.txt`,
+`WOS_<Topic>.txt`, `Scopus_<Topic>.txt` and the merge `Merged_<Topic>.txt`; without it
+they are named after the first words of the query.
 
 **Search the APIs and merge** (one or more databases):
 
-    JR -p -q "QUERY" --db all --fill-abstracts --no-prompt --outdir results/TOPIC
+    JR -p -q "QUERY" --db all --fill-abstracts --merge-out Merged_TOPIC.txt --no-prompt --outdir results/TOPIC
 
 Options: `--db pubmed wos` (any subset), `--wos-api starter`, `--scopus-key personal`,
 `--scopus-insttoken`, `--wos-query`, `--scopus-query`, `--keep-no-abstract`.
@@ -87,9 +88,10 @@ English → `maybe`. The researcher adds their own:
     JR --suggest Merged_X.txt Merged_X_prisma.xlsx --criteria criteria.txt --outdir results/TOPIC
 
 Criteria file lines (`name: values`, comma-separated): `include:` (at least one term
-must appear in title/abstract), `exclude:` (any term gives exclude), `years: 2000-2026`,
+must appear in title, abstract or keywords; a term found only in the keywords is
+reported as `(keywords only)`), `exclude:` (any term in title/abstract gives exclude), `years: 2000-2026`,
 `exclude types:`, `keep types:` (types not to exclude by default, e.g. `letter`),
-`languages:` (kept without `maybe`). The same as flags: `--include-terms`,
+`languages:` (kept without `maybe`; names or codes, `Portuguese` = `por` = `pt`). The same as flags: `--include-terms`,
 `--exclude-terms`, `--years`. Terms match whole words, ignoring case and hyphen variants.
 
 Help the researcher turn their question into criteria, but keep them general: rules
@@ -117,6 +119,12 @@ analyse them:
 
     JR --screen Merged_X.txt Merged_X_prisma.xlsx --keep include maybe --outdir results/TOPIC
     JR results/TOPIC/Merged_X_screened.txt results/TOPIC/included.xlsx --lemma --context
+
+When the researcher marked only the records to exclude, add `unmarked`
+(`--keep include maybe unmarked`): the records left blank are kept, and the table is not
+changed. Only if the researcher asks for them to count as included in the table, add
+`--mark-unmarked-include`: they are marked `include` (with a note), so the PRISMA diagram
+and the methods text count them as included. The table must be closed in Excel.
 
 ## 6. When something fails
 
