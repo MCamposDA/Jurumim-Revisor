@@ -146,7 +146,7 @@ def limpar(texto, jats=False):
 
 # What some sources append after the abstract: keywords, DOI link, publication dates
 CAUDA = re.compile(r'(?:\s*(?:key\s*-?\s*words?|palavras-chave|descriptors|index terms)\s*[:.\-—].*'
-                   r'|\s*(?:doi\s*:?\s*)?https?://\S+'
+                   r'|\s*doi\s*:?\s*https?://\S+|\s*https?://(?:dx\.)?doi\.org/\S+'
                    r'|\s*publication history\b.*'
                    r'|\s*(?:received|accepted|online|published)\s*:.*'
                    r'|[\s_]+)$', re.I)
