@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Jurumim Revisor"
+abstract: "A free, open-source tool that takes a literature review from the database query to a PRISMA 2020 report: retrieval from PubMed, Web of Science and Scopus, cross-database duplicate removal, abstract recovery from open sources, screening tables and suggestions, and text analysis."
+type: software
+license: MIT
+repository-code: "https://github.com/MCamposDA/Jurumim-Revisor"
+version: "1.0.0"
+date-released: "2026-12-15"
+authors:
+  - family-names: "Campos de Andrade"
+    given-names: "Matheus"
+    affiliation: "Departamento de Genetica, Universidade Federal de Pernambuco"
+    orcid: "https://orcid.org/0009-0003-7285-6596"
+keywords:
+  - systematic review
+  - deduplication
+  - PRISMA 2020
+  - text mining

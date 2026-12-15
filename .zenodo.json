@@ -1,0 +1,39 @@
+{
+  "title": "Jurumim Revisor: an open-source tool that takes a literature review from the database query to a PRISMA report",
+  "description": "<p>Jurumim Revisor retrieves records from PubMed, Web of Science and Scopus through their APIs or from files exported from their websites, converts them to the MEDLINE format, removes duplicates across the three databases, fills missing abstracts from PubMed, Crossref, Semantic Scholar and OpenAlex, writes a PRISMA 2020 screening table, flow diagram, search log and methods text, offers screening suggestions from explicit rules or from a language-model assistant in columns of their own, and analyses titles and abstracts with word counts, a co-occurrence network of adjacent words and term trends. It runs from a command line, a desktop application, a Streamlit viewer or an assistant skill, and works with the free tiers of the Web of Science and Scopus APIs.</p>",
+  "upload_type": "software",
+  "license": "MIT",
+  "access_right": "open",
+  "creators": [
+    {
+      "name": "Campos de Andrade, Matheus",
+      "affiliation": "Departamento de Genetica, Universidade Federal de Pernambuco, Recife, Brazil",
+      "orcid": "0009-0003-7285-6596"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "Paiva Junior, Sergio de Sa Leitao",
+      "affiliation": "Departamento de Genetica, Universidade Federal de Pernambuco, Recife, Brazil",
+      "type": "Supervisor",
+      "orcid": "0000-0002-9938-6673"
+    },
+    {
+      "name": "Balbino, Valdir de Queiroz",
+      "affiliation": "Departamento de Genetica, Universidade Federal de Pernambuco, Recife, Brazil",
+      "type": "Supervisor",
+      "orcid": "0000-0002-4319-3952"
+    }
+  ],
+  "keywords": [
+    "systematic review",
+    "literature review",
+    "deduplication",
+    "PRISMA 2020",
+    "bibliographic databases",
+    "text mining",
+    "co-occurrence network",
+    "research software"
+  ],
+  "language": "eng"
+}
